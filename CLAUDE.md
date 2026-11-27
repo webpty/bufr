@@ -101,6 +101,9 @@ Locally, install with the token read from `/Users/david/Sites/.env`
   Amanda's). Set with
   `npx wrangler secret put KEYS`. The keys themselves are in `.keys/`
   (git-ignored), one file each. Never print one; hand over by clipboard.
+- `patrick-iphone.key` (home patrick) and `gilbert-iphone.key` (home
+  gilbert), senders "Patrick's iPhone" and "Gilbert's iPhone", added to the
+  live secret on 27 November 2026 at David's word, ready for Squeaky.
 
 ## API, all under /v1/ with `Authorization: Bearer <key>`
 
