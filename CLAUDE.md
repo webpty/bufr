@@ -116,11 +116,15 @@ Locally, install with the token read from `/Users/david/Sites/.env`
   and an HMAC would need the live `SESSION_SECRET`, which cannot be read
   back. The keys are 36 random bytes, so a copy of the database still lets
   nobody in.
-- The five sender keys from `KEYS` were carried over with the name they had
+- Four sender keys from `KEYS` were carried over with the name they had
   there as `label` ("David's iPhone"), which `/status` answers with and the
-  records keep: david (David's iPhone and David's Mac, two keys until New
-  key replaces both with one), amanda, patrick, gilbert. A key made on the
-  page has no label and goes by the NAS user.
+  records keep: david, amanda, patrick, gilbert. David's Mac's key was
+  dropped at his word (1 December 2026) and its file deleted. A key made on
+  the page has no label and goes by the NAS user.
+- Claude's own test key, for trying the live API: the person "claude"
+  (David, 1 December 2026), key in `/Users/david/Sites/keys/bufr-claude.key`.
+  There is no NAS user "claude": a photo sent with it would be fetched into
+  `homes/claude/`, so test with `/status` and the lists, never a photo.
 - Secret `KEYS`: JSON from the SHA-256 of the NAS's key to `{name, role:
   "fetcher"}`. A sender still listed in it is not let in. Set with
   `npx wrangler secret put KEYS`. The keys made before 0.4.0 are in
@@ -206,7 +210,7 @@ refuses `BEGIN` or `COMMIT` in a file.
 
 0001 to 0005 are live. 0006 (`people`, `person_keys`) is applied locally on
 1 December 2026 and must go live, with David's yes, before the push that
-ships 0.4.0, together with the import of the five sender keys from `KEYS`
+ships 0.4.0, together with the import of the four sender keys from `KEYS` and Claude's test key
 (fingerprints only, generated from `.keys/` and never committed): 0.4.0
 lets no sender in from `KEYS`, so without them every phone is turned away.
 
