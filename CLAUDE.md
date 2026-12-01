@@ -208,11 +208,9 @@ migrations/<file>` and `npm run db:remote -- migrations/<file>`. **The remote
 one needs David's yes first**, and runs before the push that needs it. D1
 refuses `BEGIN` or `COMMIT` in a file.
 
-0001 to 0005 are live. 0006 (`people`, `person_keys`) is applied locally on
-1 December 2026 and must go live, with David's yes, before the push that
-ships 0.4.0, together with the import of the four sender keys from `KEYS` and Claude's test key
-(fingerprints only, generated from `.keys/` and never committed): 0.4.0
-lets no sender in from `KEYS`, so without them every phone is turned away.
+0001 to 0006 are live. 0006 (`people`, `person_keys`) and the import of
+the four sender keys from `KEYS` and Claude's test key (fingerprints only,
+never committed) went live on 1 December 2026, at David's yes.
 
 ## Testing
 
