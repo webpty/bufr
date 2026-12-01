@@ -5,6 +5,7 @@ import { api, ApiError, photoUrl } from "../api";
 import { Card, Confirm, Face, Picker, StatusLine } from "../bits";
 import { preferences, sample, zones } from "../format";
 import { Header } from "../header";
+import { PeopleCard } from "../people";
 import { useT } from "../i18n";
 import { countries, languageName } from "../locale";
 import { PhotoCropper } from "../photo";
@@ -12,7 +13,8 @@ import { WaitingOverlay } from "../waiting";
 import { LANGUAGES, type Language, type StringKey } from "../../shared/strings";
 import { DATE_ORDERS, type DateOrder, type Me } from "../../shared/types";
 
-/** Two cards and one Save, with a line beside it saying how it went. */
+/** Two cards and one Save, with a line beside it saying how it went, and
+    for the owner the people who send photos. */
 export default function Settings({
   me,
   onSaved,
@@ -191,6 +193,9 @@ export default function Settings({
         </Button>
         <StatusLine text={said.key ? t(said.key) : ""} tone={said.tone} />
       </div>
+
+      {/* The people who send photos: the owner's alone. */}
+      {me.role === "owner" && <PeopleCard />}
 
       {/* The build's own number. */}
       <p className="pt-4 text-right text-xs tabular-nums text-muted">{__VERSION__}</p>

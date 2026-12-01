@@ -5,13 +5,14 @@ export interface Env {
   ASSETS: Fetcher;
   /** Waiting photos, state/home.json, and profile photos under media/avatars/. */
   PHOTOS: R2Bucket;
-  /** bufr-db: users, codes, sign_in_tries, sessions, fetched. */
+  /** bufr-db: users, codes, sign_in_tries, sessions, fetched, uploads, people, person_keys. */
   DB: D1Database;
   /** Cloudflare Email Service, for sign-in codes. */
   EMAIL: SendEmail;
   /** Cloudflare's own counting, in front of the sign-in. Absent locally. */
   SIGN_IN_LIMIT?: { limit(what: { key: string }): Promise<{ success: boolean }> };
-  /** The key book: SHA-256 of each key to its name and role. */
+  /** The NAS's key: SHA-256 of it to its name and role "fetcher". Senders
+      listed here are ignored since 0.4.0; they are in D1. */
   KEYS?: string;
   /** HMACs the sign-in codes and session ids. Rotating it signs everyone out. */
   SESSION_SECRET?: string;

@@ -18,9 +18,10 @@ not, with no notification.
   and TypeScript, HeroUI v3 and HeroUI Pro, served by the same Worker with
   Assets and single-page fallback. `/v1/` is the API for keys, `/api/` the
   API for the page, everything else the page (`run_worker_first` sends
-  `/v1/*` and `/api/*` to the Worker even for a browser).
+  `/v1/*`, `/v2/*` and `/api/*` to the Worker even for a browser). `/v2/` is
+  the API for Squeaky 1.0.6 on (0.4.0).
 - Clean layout. Worker: `src/domain` (Buffer, overview, sign-in, settings,
-  model, ports), `src/adapters` (R2, D1, mail, keys), `src/http.ts` (/v1),
+  people, model, ports), `src/adapters` (R2, D1, mail, keys), `src/http.ts` (/v1, /v2),
   `src/page.ts` (/api), `src/index.ts`. Page: `web/` (views in `web/views`).
   Shared by both: `shared/` (types, strings). Handlers never touch R2 or D1
   directly.
@@ -38,8 +39,8 @@ not, with no notification.
 | `SIGN_IN_LIMIT` | ratelimit | namespace `1003`, 20 sign-in requests a minute per internet address. 1001 is blucat's, trako's and tracpac's, 1002 geome.cc's: never share one |
 | `ASSETS` | the built page | written by the Vite plugin |
 
-Account `db5243138f80078fa690e86952c29d88`. Secrets `KEYS` and
-`SESSION_SECRET`, set with `npx wrangler secret put <NAME>`; never in
+Account `db5243138f80078fa690e86952c29d88`. Secrets `KEYS` (the NAS's key
+only, since 0.4.0) and `SESSION_SECRET`, set with `npx wrangler secret put <NAME>`; never in
 `wrangler.toml`, never printed.
 
 `HEROUI_AUTH_TOKEN` must be a **build** variable on Workers Builds, holding
@@ -85,6 +86,16 @@ Locally, install with the token read from `/Users/david/Sites/.env`
   picked here; date order with live samples; 24-hour clock; time zone).
   One Save with a status line beside it. A photo is kept as soon as it is
   cut, and the old one deleted.
+- People (0.4.0, David, 1 December 2026), a third card for the owner only:
+  the people who send photos, each named by their user on the NAS, with
+  New key and Remove (each asked first in a centred window), and Add person
+  (a centred window asking only for the user name on the NAS). A new key is
+  shown once, in the window that made it, with Copy, and never again.
+  Labels only. API: `GET /api/people`, `POST /api/people {nasUser}` (201
+  `{person, key}`; 400 `error.nasUserInvalid`, 409 `error.nasUserTaken`),
+  `POST /api/people/<id>/key` (`{person, key}`; every key the person had
+  stops working), `DELETE /api/people/<id>` (204); 403 `error.notAllowed`
+  for anyone but the owner.
 - Three languages: English (British spelling), Spanish, French. Every word
   is in `shared/strings.ts`; the Worker answers the page with a key, never a
   sentence.
@@ -93,19 +104,53 @@ Locally, install with the token read from `/Users/david/Sites/.env`
 
 ## Keys
 
-- Secret `KEYS`: JSON from the SHA-256 of each key to `{name, role, home}`;
-  role `sender` (Geotag) or `fetcher` (the NAS). `home` is the NAS user
-  whose home a phone's "home/..." path means: the iPhone reaches the NAS as
-  the logged-in user's "home" share, so it sends "home/Geotag/...", which
-  becomes "homes/<home>/Geotag/..." (david for David's keys, amanda for
-  Amanda's). Set with
-  `npx wrangler secret put KEYS`. The keys themselves are in `.keys/`
-  (git-ignored), one file each. Never print one; hand over by clipboard.
-- `patrick-iphone.key` (home patrick) and `gilbert-iphone.key` (home
-  gilbert), senders "Patrick's iPhone" and "Gilbert's iPhone", added to the
-  live secret on 27 November 2026 at David's word, ready for Squeaky.
+- Since 0.4.0 (David, 1 December 2026) bufr.cc alone decides where a
+  person's photos land. The people who send are in D1 (migration 0006):
+  `people` (id, `nas_user`, unique whatever the case, dates) and
+  `person_keys` (the SHA-256 of each key, never the key; the person; a
+  `label`). Added, rekeyed and removed on the settings page by the owner.
+  A person's `nas_user` is their key's home: v1's "home/..." becomes
+  "homes/<nas_user>/...", and v2 puts everything in
+  "homes/<nas_user>/Squeaky/".
+- The SHA-256, not an HMAC: the keys made before 0.4.0 had to carry over,
+  and an HMAC would need the live `SESSION_SECRET`, which cannot be read
+  back. The keys are 36 random bytes, so a copy of the database still lets
+  nobody in.
+- The five sender keys from `KEYS` were carried over with the name they had
+  there as `label` ("David's iPhone"), which `/status` answers with and the
+  records keep: david (David's iPhone and David's Mac, two keys until New
+  key replaces both with one), amanda, patrick, gilbert. A key made on the
+  page has no label and goes by the NAS user.
+- Secret `KEYS`: JSON from the SHA-256 of the NAS's key to `{name, role:
+  "fetcher"}`. A sender still listed in it is not let in. Set with
+  `npx wrangler secret put KEYS`. The keys made before 0.4.0 are in
+  `.keys/` (git-ignored), one file each. Never print one; hand over by
+  clipboard.
 
-## API, all under /v1/ with `Authorization: Bearer <key>`
+## API for keys, under /v1/ and /v2/ with `Authorization: Bearer <key>`
+
+No key or an unknown one: 404 with no body, on every path. A refusal is
+JSON `{"error": "<sentence>"}` with its status.
+
+### v2, for Squeaky 1.0.6 on (0.4.0): names no NAS folder
+
+- `GET /v2/status`: as v1.
+- `PUT /v2/photos` (sender): as v1, but `X-Path` (URL-encoded) is inside
+  the person's Squeaky folder: `2026.11.17 Ronda/IMG_0001.JPG` is stored
+  as `homes/<nas_user>/Squeaky/2026.11.17 Ronda/IMG_0001.JPG`. 400 for an
+  absolute path, `.` or `..`, an empty segment (`a//b`, a trailing `/`, an
+  empty path), a backslash, a first folder named `~Geotag`, or a path that
+  is not readable URL-encoding. 201 with the waiting photo; 422 on a
+  fingerprint mismatch; 411 without a size.
+- `GET /v2/lists` and `PUT /v2/lists` (sender): `X-Path` is `saved.json` or
+  `cameras.json`, kept as `homes/<nas_user>/Squeaky/~Geotag/<name>`, the
+  same place v1 phones on Squeaky 1.0.5 use. GET 200 with the JSON or 204
+  when none; PUT 204; 400 for any other name or a list that is not a JSON
+  object; 413 over 25 MB.
+- Anything else under /v2/ is the NAS's no more than anyone's: 403 for a
+  fetcher key, 404 for a path v2 does not have.
+
+### v1
 
 - `GET /v1/status`: role, name, waiting count and bytes, `atHome` (this
   caller's address is the one the NAS last fetched from, within 10 min).
@@ -159,10 +204,11 @@ migrations/<file>` and `npm run db:remote -- migrations/<file>`. **The remote
 one needs David's yes first**, and runs before the push that needs it. D1
 refuses `BEGIN` or `COMMIT` in a file.
 
-0001 to 0004 are live. 0005 (`fetched.added`, the `uploads` table) is
-applied locally on 18 Nov 2026 and must go live, with David's yes, before
-the push that ships 0.3.0: without it every upload and fetch still works,
-but none is recorded and the overview fails.
+0001 to 0005 are live. 0006 (`people`, `person_keys`) is applied locally on
+1 December 2026 and must go live, with David's yes, before the push that
+ships 0.4.0, together with the import of the five sender keys from `KEYS`
+(fingerprints only, generated from `.keys/` and never committed): 0.4.0
+lets no sender in from `KEYS`, so without them every phone is turned away.
 
 ## Testing
 
@@ -175,9 +221,15 @@ but none is recorded and the overview fails.
   single quotes round the JSON (double quotes keep the backslashes and break
   it), and a local `SESSION_SECRET`. The build copies it into `dist/bufr/`,
   which is the copy wrangler reads: build again after changing it.
-- `npm test` runs `test/api-test.mjs` (/v1) and `test/page-test.mjs` (/api)
-  against the server on 8795. The page test puts its users in the local
-  database through wrangler and takes out everything they leave.
+- `npm test` runs `test/api-test.mjs` (/v1, /v2) and `test/page-test.mjs`
+  (/api) against the server on 8795. The page test puts its users in the
+  local database through wrangler and takes out everything they leave. The
+  test sender is in `.dev.vars`'s KEYS too, which since 0.4.0 lets it in no
+  more: both tests put it in D1 as the person "testuser" and take it out.
+- Once a test has called the server, write to the local database with
+  `sqlLater` (`test/local-db.mjs`), never `sql`: the blocking one holds up
+  Node while the server closes the connection fetch keeps open, and the
+  next call fails with ECONNRESET.
 - Local mail is simulated: the subject (with the code) is in the server's
   output and the text under `dist/bufr/.wrangler/tmp/email/`.
 - The NAS script runs against it with `BUFR_URL`, `BUFR_KEY`, `BUFR_ROOT`,

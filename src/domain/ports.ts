@@ -1,4 +1,4 @@
-import type { Fetched, Upload, User, Waiting } from "./model";
+import type { Fetched, Person, Upload, User, Waiting } from "./model";
 
 /** Where waiting photos are kept. */
 export interface PhotoStore {
@@ -82,6 +82,19 @@ export interface History {
 /** The keys allowed in, by the SHA-256 of each. */
 export interface KeyBook {
   find(key: string): Promise<{ name: string; role: "sender" | "fetcher"; home?: string } | null>;
+}
+
+/** The people who send photos, and the SHA-256 of their keys. */
+export interface PeopleStore {
+  list(): Promise<Person[]>;
+  byId(id: string): Promise<Person | null>;
+  byNasUser(nasUser: string): Promise<Person | null>;
+  /** Whose key this is, and the name the key had in KEYS, if any. */
+  byKeyHash(hash: string): Promise<{ person: Person; label: string | null } | null>;
+  add(person: Person, keyHash: string): Promise<void>;
+  /** Every key the person had is dropped and this one put in their place. */
+  replaceKey(id: string, keyHash: string, at: string): Promise<void>;
+  remove(id: string): Promise<void>;
 }
 
 /** The allow-list for the page, and each person's settings. */

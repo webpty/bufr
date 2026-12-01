@@ -110,7 +110,7 @@ export function Confirm({
 }) {
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <Modal.Container placement="auto">
+      <Modal.Container placement="center">
         <Modal.Dialog className="sm:max-w-[360px]">
           <Modal.Header>
             <Modal.Heading>{title}</Modal.Heading>

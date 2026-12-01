@@ -1,15 +1,20 @@
-import type { KeyBook } from "../domain/ports";
+import { keyHash } from "../domain/people";
+import type { KeyBook, PeopleStore } from "../domain/ports";
 
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
+/**
+ * Who a key belongs to. Since 0.4.0 the people who send photos are in D1,
+ * and only the NAS's own key is read from the KEYS secret:
+ * {"<sha256 of key>": {"name": "...", "role": "fetcher"}}. A sender still
+ * listed there is not let in, so removing a person on the page is the end of
+ * their key.
+ */
+export class KeyBookOf implements KeyBook {
+  private book: Record<string, { name: string; role: "sender" | "fetcher" }>;
 
-/** The KEYS secret: {"<sha256 of key>": {"name": "...", "role": "sender" | "fetcher"}}. */
-export class SecretKeyBook implements KeyBook {
-  private book: Record<string, { name: string; role: "sender" | "fetcher"; home?: string }>;
-
-  constructor(json: string | undefined) {
+  constructor(
+    json: string | undefined,
+    private people: PeopleStore,
+  ) {
     try {
       this.book = json ? JSON.parse(json) : {};
     } catch {
@@ -19,6 +24,11 @@ export class SecretKeyBook implements KeyBook {
 
   async find(key: string) {
     if (key.length < 20) return null;
-    return this.book[await sha256(key)] ?? null;
+    const hash = await keyHash(key);
+    const fetcher = this.book[hash];
+    if (fetcher?.role === "fetcher") return { name: fetcher.name, role: "fetcher" as const };
+    const found = await this.people.byKeyHash(hash);
+    if (!found) return null;
+    return { name: found.label ?? found.person.nasUser, role: "sender" as const, home: found.person.nasUser };
   }
 }

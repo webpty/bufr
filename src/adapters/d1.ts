@@ -1,8 +1,8 @@
 // The page's data in D1: the allow-list, sign-in codes, sessions, and every
 // upload and fetch. The domain sees only the ports.
 
-import type { Fetched, Upload, User } from "../domain/model";
-import type { CodeStore, FetchedHour, History, HistoryQuery, HourSums, Ledger, SessionStore, Sum, UserStore } from "../domain/ports";
+import type { Fetched, Person, Upload, User } from "../domain/model";
+import type { CodeStore, FetchedHour, History, HistoryQuery, HourSums, Ledger, PeopleStore, SessionStore, Sum, UserStore } from "../domain/ports";
 
 interface UserRow {
   id: string;
@@ -217,5 +217,68 @@ export class D1Ledger implements Ledger {
       firstFetch: f?.firstFetch ?? null,
       firstTracked: tracked,
     };
+  }
+}
+
+interface PersonRow {
+  id: string;
+  nas_user: string;
+  created_at: string;
+  key_made_at: string;
+}
+
+const toPerson = (row: PersonRow): Person => ({ id: row.id, nasUser: row.nas_user, createdAt: row.created_at, keyMadeAt: row.key_made_at });
+
+export class D1People implements PeopleStore {
+  constructor(private db: D1Database) {}
+
+  async list() {
+    const { results } = await this.db.prepare("SELECT id, nas_user, created_at, key_made_at FROM people ORDER BY nas_user").all<PersonRow>();
+    return results.map(toPerson);
+  }
+
+  async byId(id: string) {
+    const row = await this.db.prepare("SELECT id, nas_user, created_at, key_made_at FROM people WHERE id = ?").bind(id).first<PersonRow>();
+    return row ? toPerson(row) : null;
+  }
+
+  async byNasUser(nasUser: string) {
+    const row = await this.db.prepare("SELECT id, nas_user, created_at, key_made_at FROM people WHERE nas_user = ?").bind(nasUser).first<PersonRow>();
+    return row ? toPerson(row) : null;
+  }
+
+  async byKeyHash(hash: string) {
+    const row = await this.db
+      .prepare(
+        `SELECT p.id, p.nas_user, p.created_at, p.key_made_at, k.label
+         FROM person_keys k JOIN people p ON p.id = k.person_id WHERE k.hash = ?`,
+      )
+      .bind(hash)
+      .first<PersonRow & { label: string | null }>();
+    return row ? { person: toPerson(row), label: row.label } : null;
+  }
+
+  async add(person: Person, keyHash: string) {
+    await this.db.batch([
+      this.db
+        .prepare("INSERT INTO people (id, nas_user, created_at, key_made_at) VALUES (?, ?, ?, ?)")
+        .bind(person.id, person.nasUser, person.createdAt, person.keyMadeAt),
+      this.db.prepare("INSERT INTO person_keys (hash, person_id, label, created_at) VALUES (?, ?, NULL, ?)").bind(keyHash, person.id, person.createdAt),
+    ]);
+  }
+
+  async replaceKey(id: string, keyHash: string, at: string) {
+    await this.db.batch([
+      this.db.prepare("DELETE FROM person_keys WHERE person_id = ?").bind(id),
+      this.db.prepare("INSERT INTO person_keys (hash, person_id, label, created_at) VALUES (?, ?, NULL, ?)").bind(keyHash, id, at),
+      this.db.prepare("UPDATE people SET key_made_at = ? WHERE id = ?").bind(at, id),
+    ]);
+  }
+
+  async remove(id: string) {
+    await this.db.batch([
+      this.db.prepare("DELETE FROM person_keys WHERE person_id = ?").bind(id),
+      this.db.prepare("DELETE FROM people WHERE id = ?").bind(id),
+    ]);
   }
 }

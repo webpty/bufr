@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { clearTestFetches, sql, TEST_FOLDER } from "./local-db.mjs";
+import { addTestSender, clearTestFetches, removeTestSender, sql, sqlLater, TEST_FOLDER } from "./local-db.mjs";
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:8795";
 const SENDER = "test-sender-key-0123456789abcdef";
@@ -28,14 +28,17 @@ function check(what, ok, detail = "") {
   if (!ok) failed++;
 }
 
-function cleanUp() {
+async function cleanUp() {
   const ids = `'${ME.id}', '${LOCKED.id}'`;
   const emails = EMAILS.map((e) => `'${e}'`).join(", ");
   sql(`DELETE FROM sessions WHERE user_id IN (${ids})`);
   sql(`DELETE FROM codes WHERE email IN (${emails})`);
   sql(`DELETE FROM sign_in_tries WHERE email IN (${emails})`);
   sql(`DELETE FROM users WHERE id IN (${ids})`);
+  sql(`DELETE FROM person_keys WHERE person_id IN (SELECT id FROM people WHERE nas_user LIKE 'page-test%')`);
+  sql(`DELETE FROM people WHERE nas_user LIKE 'page-test%'`);
   clearTestFetches();
+  await removeTestSender();
 }
 
 const json = (path, init = {}, cookie) =>
@@ -75,7 +78,8 @@ async function codeSentAfter(count) {
   return null;
 }
 
-cleanUp();
+await cleanUp();
+await addTestSender(SENDER);
 sql(
   `INSERT INTO users (id, email, name, role, created_at) VALUES
    ('${ME.id}', '${ME.email}', 'Page Test', 'member', '2026-11-17T00:00:00Z'),
@@ -198,12 +202,47 @@ try {
   check("overview: an unknown period or zone falls back", r.status === 200 && (await r.json()).period === "day");
   await call("/v1/photos/" + waiting.id, FETCHER, { method: "DELETE" });
 
+  // The people who send photos: the owner's alone.
+  r = await json("/api/people", {}, cookie);
+  check("people: not for a member", r.status === 403 && (await r.json()).error === "error.notAllowed");
+  check("people: not signed out", (await json("/api/people")).status === 401);
+  await sqlLater(`UPDATE users SET role = 'owner' WHERE id = '${ME.id}'`);
+  {
+    const v2 = (key) => fetch(BASE + "/v2/status", { headers: { authorization: "Bearer " + key } });
+    r = await post("/api/people", { nasUser: " page-test-nas " }, cookie);
+    const made = await r.json();
+    check("people: added, with a key", r.status === 201 && made.person?.nasUser === "page-test-nas" && /^[A-Za-z0-9_-]{48}$/.test(made.key ?? ""), JSON.stringify(made.person));
+    r = await v2(made.key);
+    const st = await r.json();
+    check("people: the new key works on v2", r.status === 200 && st.role === "sender" && st.name === "page-test-nas", JSON.stringify(st));
+    r = await post("/api/people", { nasUser: "PAGE-TEST-NAS" }, cookie);
+    check("people: the same user twice is refused", r.status === 409 && (await r.json()).error === "error.nasUserTaken");
+    for (const bad of ["", "../x", "a/b", ".hidden", "x".repeat(65), 7]) {
+      r = await post("/api/people", { nasUser: bad }, cookie);
+      check(`people: "${String(bad).slice(0, 12)}" refused`, r.status === 400 && (await r.json()).error === "error.nasUserInvalid");
+    }
+    r = await json("/api/people", {}, cookie);
+    const listed = await r.json();
+    check("people: listed, and no key in the list", r.status === 200 && listed.people.some((p) => p.id === made.person.id) && !JSON.stringify(listed).includes(made.key));
+    r = await post(`/api/people/${made.person.id}/key`, {}, cookie);
+    const again = await r.json();
+    check("people: a new key", r.status === 200 && again.key && again.key !== made.key);
+    check("people: the old key stops working", (await v2(made.key)).status === 404);
+    check("people: the new one works", (await v2(again.key)).status === 200);
+    r = await post("/api/people/no-such-person/key", {}, cookie);
+    check("people: a new key for nobody", r.status === 404 && (await r.json()).error === "error.personGone");
+    r = await json(`/api/people/${made.person.id}`, { method: "DELETE" }, cookie);
+    check("people: removed", r.status === 204);
+    check("people: a removed person's key stops working", (await v2(again.key)).status === 404);
+    check("people: gone from the list", !(await (await json("/api/people", {}, cookie)).json()).people.some((p) => p.id === made.person.id));
+  }
+
   // Signing out ends the session for good.
   r = await post("/api/sign-out", {}, cookie);
   check("sign out clears the cookie", r.status === 204 && /bufr=;/.test(r.headers.get("set-cookie") ?? ""));
   check("and the session", (await json("/api/me", {}, cookie)).status === 401);
 } finally {
-  cleanUp();
+  await cleanUp();
 }
 
 console.log(failed ? `${failed} failed` : "all passed");

@@ -15,18 +15,19 @@ workers_dev = false
 preview_urls = false
 
 # Secrets, set with `npx wrangler secret put <NAME>`, never written here:
-#   KEYS            JSON from the SHA-256 of each key to its name and role
-#                   ("sender" or "fetcher") and home.
+#   KEYS            JSON from the SHA-256 of the NAS's key to its name and
+#                   role "fetcher". Since 0.4.0 the people who send photos
+#                   are in D1 (people, person_keys); senders here are ignored.
 #   SESSION_SECRET  HMACs the sign-in codes and session ids. Rotating it
 #                   signs everybody out of the page.
 
 # The page, built by Vite into dist/client; the Cloudflare Vite plugin writes
-# the directory into the generated config. /v1/ and /api/ go to the Worker;
+# the directory into the generated config. /v1/, /v2/ and /api/ go to the Worker;
 # every other path is the one page.
 [assets]
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/v1/*", "/api/*"]
+run_worker_first = ["/v1/*", "/v2/*", "/api/*"]
 
 # Photos waiting for the NAS, under waiting/<id>, the home's last address
 # under state/home.json, and profile photos under media/avatars/.

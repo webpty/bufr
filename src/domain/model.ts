@@ -53,6 +53,15 @@ export interface Upload {
   at: string;
 }
 
+/** Somebody who sends photos: a user on the NAS, with a key of their own. */
+export interface Person {
+  id: string;
+  /** The user on the NAS, whose home their photos go to ("david"). */
+  nasUser: string;
+  createdAt: string;
+  keyMadeAt: string;
+}
+
 /** Somebody on the allow-list for the page. */
 export interface User {
   id: string;

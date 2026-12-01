@@ -14,6 +14,31 @@ export function cleanPath(raw: string): string {
   return parts.join("/");
 }
 
+/** Squeaky's own folder in a person's home, where v2 puts everything. */
+const SQUEAKY = "Squeaky";
+const LIST_NAMES = ["saved.json", "cameras.json"];
+
+/** v2: a path inside the person's Squeaky folder, "2026.11.17 Ronda/IMG_0001.JPG",
+    made "homes/<nas user>/Squeaky/2026.11.17 Ronda/IMG_0001.JPG". Never
+    absolute, never "..", never an empty folder name, never the lists' folder. */
+export function squeakyPath(caller: Caller, raw: string): string {
+  if (!caller.home) throw new Refused(400, "This key has no home folder.");
+  const parts = raw.split("/");
+  for (const p of parts) {
+    if (p === "" || p === "." || p === ".." || p.includes("\\") || p.includes("\0")) throw new Refused(400, "The path is not allowed.");
+  }
+  if (parts[0] === "~Geotag") throw new Refused(400, "The path is not allowed.");
+  return `homes/${caller.home}/${SQUEAKY}/${parts.join("/")}`;
+}
+
+/** v2: "saved.json" or "cameras.json", made the path v1 phones already use
+    for them, "homes/<nas user>/Squeaky/~Geotag/saved.json". */
+export function squeakyList(caller: Caller, name: string): string {
+  if (!caller.home) throw new Refused(400, "This key has no home folder.");
+  if (!LIST_NAMES.includes(name)) throw new Refused(400, "Only Geotag's sync lists are kept.");
+  return `homes/${caller.home}/${SQUEAKY}/~Geotag/${name}`;
+}
+
 /** One id per destination: the same photo sent again replaces the waiting copy. */
 export async function idFor(path: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(path));

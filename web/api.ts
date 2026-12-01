@@ -3,7 +3,7 @@
 // with a key from shared/strings.ts; anything else is "could not be reached".
 
 import type { StringKey } from "../shared/strings";
-import type { Me, Overview, Period, SettingsPatch } from "../shared/types";
+import type { Me, Overview, Period, Person, PersonWithKey, SettingsPatch } from "../shared/types";
 
 export class ApiError extends Error {
   constructor(
@@ -43,6 +43,10 @@ export const api = {
   savePhoto: (photo: Blob) =>
     call<{ me: Me }>("/api/me/photo", { method: "PUT", body: photo, headers: { "content-type": photo.type } }),
   removePhoto: () => call<{ me: Me }>("/api/me/photo", { method: "DELETE" }),
+  people: () => call<{ people: Person[] }>("/api/people"),
+  addPerson: (nasUser: string) => call<PersonWithKey>("/api/people", { method: "POST", body: JSON.stringify({ nasUser }) }),
+  newKey: (id: string) => call<PersonWithKey>(`/api/people/${encodeURIComponent(id)}/key`, { method: "POST" }),
+  removePerson: (id: string) => call<void>(`/api/people/${encodeURIComponent(id)}`, { method: "DELETE" }),
   overview: (period: Period, zone: string) =>
     call<Overview>(`/api/overview?period=${period}&zone=${encodeURIComponent(zone)}`),
 };

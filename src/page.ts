@@ -7,10 +7,11 @@ import { isStringKey, type StringKey } from "../shared/strings";
 import { PERIODS, type Period, type SettingsPatch } from "../shared/types";
 import { R2AvatarStore, R2PhotoStore } from "./adapters/r2";
 import { CloudflareMailer } from "./adapters/mail";
-import { D1Codes, D1Ledger, D1Sessions, D1Users } from "./adapters/d1";
+import { D1Codes, D1Ledger, D1People, D1Sessions, D1Users } from "./adapters/d1";
 import { clearSession, readSession, setSession } from "./cookies";
 import { Refused } from "./domain/model";
 import { overview } from "./domain/overview";
+import { People } from "./domain/people";
 import { Settings, toMe } from "./domain/settings";
 import { redeemCode, requestCode, signOut, whoIs, type SignInDeps } from "./domain/signin";
 import type { Clock, Random } from "./domain/ports";
@@ -103,6 +104,26 @@ export async function handlePage(request: Request, env: Env): Promise<Response> 
         // Asked for by its own name (?v=), so it can be kept for good.
         return new Response(found.body, { headers: { "content-type": found.type, "cache-control": "private, max-age=31536000, immutable" } });
       }
+    }
+
+    // The people who send photos: the owner's alone. A key is in the answer
+    // that made it and in no other.
+    if (path === "/api/people" || path.startsWith("/api/people/")) {
+      const people = new People(new D1People(env.DB), random, clock);
+      const rest = path.slice("/api/people".length).split("/").filter(Boolean);
+      if (rest.length === 0 && method === "GET") return Response.json({ people: await people.list(user) }, { headers: { "cache-control": "no-store" } });
+      if (rest.length === 0 && method === "POST") {
+        const { nasUser } = await body<{ nasUser?: unknown }>(request);
+        return Response.json(await people.add(user, nasUser), { status: 201, headers: { "cache-control": "no-store" } });
+      }
+      if (rest.length === 2 && rest[1] === "key" && method === "POST") {
+        return Response.json(await people.newKey(user, rest[0]), { headers: { "cache-control": "no-store" } });
+      }
+      if (rest.length === 1 && method === "DELETE") {
+        await people.remove(user, rest[0]);
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
     }
 
     if (path === "/api/overview" && method === "GET") {

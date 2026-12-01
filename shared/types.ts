@@ -97,3 +97,18 @@ export interface Overview {
       phone's. */
   now: string;
 }
+
+/** Somebody who sends photos, as the owner's settings page lists them. */
+export interface Person {
+  id: string;
+  /** The user on the NAS, whose home their photos go to. */
+  nasUser: string;
+  createdAt: string;
+  keyMadeAt: string;
+}
+
+/** A key, shown once, in the answer that made it. */
+export interface PersonWithKey {
+  person: Person;
+  key: string;
+}

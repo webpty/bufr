@@ -1,4 +1,4 @@
-import { Buffer } from "./domain/buffer";
+import { Buffer, squeakyList, squeakyPath } from "./domain/buffer";
 import type { Lists } from "./domain/lists";
 import { Refused, type Caller } from "./domain/model";
 import type { KeyBook } from "./domain/ports";
@@ -9,6 +9,44 @@ const json = (body: unknown, status = 200) =>
 /** Nothing for anyone without a key: no hint of what this is. */
 const nothing = () => new Response(null, { status: 404 });
 
+/** A header sent URL-encoded; badly encoded is refused, not a failure. */
+function decoded(request: Request, name: string): string {
+  try {
+    return decodeURIComponent(request.headers.get(name) ?? "");
+  } catch {
+    throw new Refused(400, "The path is not readable.");
+  }
+}
+
+/** The photo's own headers, the same in v1 and v2 but for the path. */
+function photoIn(request: Request, path: string) {
+  return {
+    path,
+    sha256: request.headers.get("x-sha256") ?? "",
+    modified: request.headers.get("x-modified") ?? undefined,
+    update: request.headers.get("x-update") === "1",
+    size: Number(request.headers.get("content-length") ?? "NaN"),
+  };
+}
+
+async function listAnswer(request: Request, lists: Lists, caller: Caller, path: string): Promise<Response | null> {
+  if (request.method === "GET") {
+    const text = await lists.read(caller, path);
+    if (text === null) return new Response(null, { status: 204 });
+    return new Response(text, { headers: { "content-type": "application/json" } });
+  }
+  if (request.method === "PUT") {
+    await lists.write(caller, path, await request.text());
+    return new Response(null, { status: 204 });
+  }
+  return null;
+}
+
+/**
+ * /v1/ and /v2/. v2 (0.4.0) is for Squeaky 1.0.6 on: it names no NAS folder,
+ * bufr.cc puts everything in the person's home under Squeaky. v1 stays as it
+ * was for the phones still on 1.0.5, for Geotag, and for the NAS.
+ */
 export async function handle(request: Request, buffer: Buffer, keys: KeyBook, lists: Lists): Promise<Response> {
   const url = new URL(request.url);
   const key = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
@@ -18,7 +56,26 @@ export async function handle(request: Request, buffer: Buffer, keys: KeyBook, li
   const ip = request.headers.get("cf-connecting-ip");
 
   try {
+    const v2 = url.pathname.startsWith("/v2/");
     const route = url.pathname.slice("/v1/".length).split("/").filter(Boolean);
+
+    if (v2) {
+      if (route.length === 1 && route[0] === "status" && request.method === "GET") {
+        return json(await buffer.status(caller, ip));
+      }
+      // Everything else in v2 is a sender's: the NAS stays on v1.
+      if (caller.role !== "sender") throw new Refused(403, "This key can't do that.");
+      if (route.length === 1 && route[0] === "photos" && (request.method === "PUT" || request.method === "POST")) {
+        if (!request.body) throw new Refused(400, "No photo came with it.");
+        const path = squeakyPath(caller, decoded(request, "x-path"));
+        return json(await buffer.receive(caller, photoIn(request, path), request.body), 201);
+      }
+      if (route.length === 1 && route[0] === "lists") {
+        const answer = await listAnswer(request, lists, caller, squeakyList(caller, decoded(request, "x-path")));
+        if (answer) return answer;
+      }
+      return nothing();
+    }
 
     if (route.length === 1 && route[0] === "status" && request.method === "GET") {
       return json(await buffer.status(caller, ip));
@@ -28,33 +85,14 @@ export async function handle(request: Request, buffer: Buffer, keys: KeyBook, li
       if (request.method === "GET") return json({ photos: await buffer.waiting(caller, ip) });
       if (request.method === "PUT" || request.method === "POST") {
         if (!request.body) throw new Refused(400, "No photo came with it.");
-        const photo = await buffer.receive(
-          caller,
-          {
-            path: decodeURIComponent(request.headers.get("x-path") ?? ""),
-            sha256: request.headers.get("x-sha256") ?? "",
-            modified: request.headers.get("x-modified") ?? undefined,
-            update: request.headers.get("x-update") === "1",
-            size: Number(request.headers.get("content-length") ?? "NaN"),
-          },
-          request.body,
-        );
-        return json(photo, 201);
+        return json(await buffer.receive(caller, photoIn(request, decoded(request, "x-path")), request.body), 201);
       }
     }
 
     // Geotag's sync lists, by the path they have on the NAS (header X-Path).
     if (route.length === 1 && route[0] === "lists") {
-      const path = decodeURIComponent(request.headers.get("x-path") ?? "");
-      if (request.method === "GET") {
-        const text = await lists.read(caller, path);
-        if (text === null) return new Response(null, { status: 204 });
-        return new Response(text, { headers: { "content-type": "application/json" } });
-      }
-      if (request.method === "PUT") {
-        await lists.write(caller, path, await request.text());
-        return new Response(null, { status: 204 });
-      }
+      const answer = await listAnswer(request, lists, caller, decoded(request, "x-path"));
+      if (answer) return answer;
     }
 
     if (route.length === 2 && route[0] === "photos") {
