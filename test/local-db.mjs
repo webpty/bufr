@@ -50,3 +50,12 @@ export async function addTestSender(key) {
 export async function removeTestSender() {
   await sqlLater(`DELETE FROM person_keys WHERE person_id = '${TEST_PERSON}'; DELETE FROM people WHERE id = '${TEST_PERSON}'`);
 }
+
+/** An object the tests wrote to the LOCAL bucket, taken back out. */
+export async function removeLocalObject(key) {
+  await promisify(execFile)(
+    "npx",
+    ["wrangler", "r2", "object", "delete", `bufr-photos/${key}`, "--local", "--persist-to", ".wrangler/state"],
+    { cwd: ROOT, encoding: "utf8" },
+  );
+}

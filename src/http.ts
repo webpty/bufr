@@ -29,14 +29,18 @@ function photoIn(request: Request, path: string) {
   };
 }
 
-async function listAnswer(request: Request, lists: Lists, caller: Caller, path: string): Promise<Response | null> {
+async function listAnswer(
+  request: Request,
+  read: () => Promise<string | null>,
+  write: (text: string) => Promise<void>,
+): Promise<Response | null> {
   if (request.method === "GET") {
-    const text = await lists.read(caller, path);
+    const text = await read();
     if (text === null) return new Response(null, { status: 204 });
     return new Response(text, { headers: { "content-type": "application/json" } });
   }
   if (request.method === "PUT") {
-    await lists.write(caller, path, await request.text());
+    await write(await request.text());
     return new Response(null, { status: 204 });
   }
   return null;
@@ -61,7 +65,8 @@ export async function handle(request: Request, buffer: Buffer, keys: KeyBook, li
 
     if (v2) {
       if (route.length === 1 && route[0] === "status" && request.method === "GET") {
-        return json(await buffer.status(caller, ip));
+        // v2 adds the caller's user on the NAS (0.5.0, for Squeaky 1.0.7).
+        return json({ ...(await buffer.status(caller, ip)), person: caller.home ?? null });
       }
       // Everything else in v2 is a sender's: the NAS stays on v1.
       if (caller.role !== "sender") throw new Refused(403, "This key can't do that.");
@@ -71,7 +76,14 @@ export async function handle(request: Request, buffer: Buffer, keys: KeyBook, li
         return json(await buffer.receive(caller, photoIn(request, path), request.body), 201);
       }
       if (route.length === 1 && route[0] === "lists") {
-        const answer = await listAnswer(request, lists, caller, squeakyList(caller, decoded(request, "x-path")));
+        const path = squeakyList(caller, decoded(request, "x-path"));
+        const answer = await listAnswer(request, () => lists.read(caller, path), (text) => lists.write(caller, path, text));
+        if (answer) return answer;
+      }
+      // Lists every sender shares (0.5.0): only "cameras.json".
+      if (route.length === 1 && route[0] === "shared") {
+        const name = decoded(request, "x-path");
+        const answer = await listAnswer(request, () => lists.readShared(caller, name), (text) => lists.writeShared(caller, name, text));
         if (answer) return answer;
       }
       return nothing();
@@ -91,7 +103,8 @@ export async function handle(request: Request, buffer: Buffer, keys: KeyBook, li
 
     // Geotag's sync lists, by the path they have on the NAS (header X-Path).
     if (route.length === 1 && route[0] === "lists") {
-      const answer = await listAnswer(request, lists, caller, decoded(request, "x-path"));
+      const path = decoded(request, "x-path");
+      const answer = await listAnswer(request, () => lists.read(caller, path), (text) => lists.write(caller, path, text));
       if (answer) return answer;
     }
 

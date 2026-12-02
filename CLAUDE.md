@@ -138,7 +138,8 @@ JSON `{"error": "<sentence>"}` with its status.
 
 ### v2, for Squeaky 1.0.6 on (0.4.0): names no NAS folder
 
-- `GET /v2/status`: as v1.
+- `GET /v2/status`: as v1, plus `person`: the key's user on the NAS, or
+  null for a key without one (0.5.0).
 - `PUT /v2/photos` (sender): as v1, but `X-Path` (URL-encoded) is inside
   the person's Squeaky folder: `2026.11.17 Ronda/IMG_0001.JPG` is stored
   as `homes/<nas_user>/Squeaky/2026.11.17 Ronda/IMG_0001.JPG`. 400 for an
@@ -151,6 +152,11 @@ JSON `{"error": "<sentence>"}` with its status.
   same place v1 phones on Squeaky 1.0.5 use. GET 200 with the JSON or 204
   when none; PUT 204; 400 for any other name or a list that is not a JSON
   object; 413 over 25 MB.
+- `GET /v2/shared` and `PUT /v2/shared` (sender, 0.5.0, for Squeaky 1.0.7,
+  David, 2 December 2026): one list every sender shares, the cameras'
+  offsets by serial number. `X-Path` exactly `cameras.json`, anything else
+  400. Kept with the other lists as `shared/cameras.json`, in no home and
+  never fetched by the NAS. GET 200 or 204; PUT 204; same checks as lists.
 - Anything else under /v2/ is the NAS's no more than anyone's: 403 for a
   fetcher key, 404 for a path v2 does not have.
 

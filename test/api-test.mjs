@@ -3,7 +3,7 @@
 // photo it sends is fetched and cleared, and the fetches it causes are taken
 // back out of the local fetch log.
 import { createHash } from "node:crypto";
-import { addTestSender, clearTestFetches, removeTestSender, TEST_FOLDER } from "./local-db.mjs";
+import { addTestSender, clearTestFetches, removeLocalObject, removeTestSender, TEST_FOLDER } from "./local-db.mjs";
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:8795";
 const SENDER = "test-sender-key-0123456789abcdef";
@@ -127,6 +127,9 @@ check("gone after clearing", (await call("/v1/photos/" + mine.id, FETCHER)).stat
   r = await call("/v2/status", SENDER);
   const st = await r.json();
   check("v2 status, as v1", r.status === 200 && st.role === "sender" && st.name === "test sender" && typeof st.atHome === "boolean", JSON.stringify(st));
+  check("v2 status names the person on the NAS", st.person === "testuser", JSON.stringify(st));
+  r = await call("/v1/status", SENDER);
+  check("v1 status unchanged", !("person" in (await r.json())));
   r = await put(encodeURIComponent(`${TEST_FOLDER}/V2 PHOTO.JPG`));
   const k = await r.json();
   check("v2: the path goes under homes/<user>/Squeaky/", r.status === 201 && k.path === `homes/testuser/Squeaky/${TEST_FOLDER}/V2 PHOTO.JPG`, JSON.stringify(k));
@@ -153,6 +156,35 @@ check("gone after clearing", (await call("/v1/photos/" + mine.id, FETCHER)).stat
     check(`v2 lists refuse "${bad}"`, r.status === 400, String(r.status));
   }
   check("v2: a fetcher can't read a list", (await call("/v2/lists", FETCHER, { headers: { "x-path": "cameras.json" } })).status === 403);
+}
+
+// v2's shared list (0.5.0): one cameras.json for every sender, in no home.
+{
+  const shared = (key, init = {}) => call("/v2/shared", key, { ...init, headers: { "x-path": "cameras.json", ...(init.headers ?? {}) } });
+  r = await shared(SENDER);
+  const had = r.status === 200 ? await r.text() : null;
+  check("v2 shared: read, or nothing yet", r.status === 200 || r.status === 204, String(r.status));
+  const list = JSON.stringify({ cameras: { "123456": { offset: 3 } }, updatedAt: 3, updatedBy: "squeaky" });
+  r = await shared(SENDER, { method: "PUT", body: list });
+  check("v2 shared: kept", r.status === 204, `${r.status} ${await r.text()}`);
+  r = await shared(SENDER);
+  check("v2 shared: read back", r.status === 200 && (await r.text()) === list, String(r.status));
+  r = await call("/v2/lists", SENDER, { headers: { "x-path": "cameras.json" } });
+  check("v2 shared is not the person's own list", r.status === 204 || (await r.text()) !== list, String(r.status));
+  for (const bad of ["saved.json", "notes.json", "../cameras.json", "~Geotag/cameras.json", ""]) {
+    r = await shared(SENDER, { headers: { "x-path": encodeURIComponent(bad) } });
+    check(`v2 shared refuses "${bad}"`, r.status === 400, String(r.status));
+  }
+  r = await shared(SENDER, { method: "PUT", body: "[1]" });
+  check("v2 shared: not a JSON object, refused", r.status === 400, String(r.status));
+  r = await shared(SENDER, { method: "PUT", body: "not json" });
+  check("v2 shared: not JSON, refused", r.status === 400, String(r.status));
+  check("v2 shared: nothing for the NAS", (await shared(FETCHER)).status === 403);
+  check("v2 shared: no key, nothing", (await call("/v2/shared")).status === 404);
+  r = await call("/v1/photos", FETCHER);
+  check("the NAS never sees the shared list", !(await r.json()).photos.some((p) => p.path.startsWith("shared/")));
+  if (had !== null) await shared(SENDER, { method: "PUT", body: had });
+  else await removeLocalObject("lists/" + createHash("sha256").update("shared/cameras.json").digest("hex"));
 }
 
 clearTestFetches();
